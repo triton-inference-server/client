@@ -109,37 +109,29 @@ public class InferInput {
   private <T> void setBinaryDataImpl(
       List<T> data, BiConsumer<ByteBuffer, T> consumer)
   {
-    this.binaryData = new byte[data.size() * dataType.numByte];
-    ByteBuffer buf = ByteBuffer.wrap(this.binaryData);
+    byte[] bytes = new byte[data.size() * dataType.numByte];
+    ByteBuffer buf = ByteBuffer.wrap(bytes);
     buf.order(ByteOrder.LITTLE_ENDIAN);
     for (T datum : data) {
       consumer.accept(buf, datum);
     }
-    Preconditions.checkState(buf.position() == this.binaryData.length);
-    this.parameters.put(
-        Parameters.KEY_BINARY_DATA_SIZE, this.binaryData.length);
+    Preconditions.checkState(buf.position() == bytes.length);
+    setBinaryData(bytes);
   }
 
   private <T> void setJSONDataImpl(List<T> data)
   {
-    this.parameters.remove(Parameters.KEY_BINARY_DATA_SIZE);
-    // this.data = new JSONArray(data.size());
-    // this.data.addAll(data);
-    this.data = data.toArray(new Object[0]);
+    setJSONData(data.toArray());
   }
 
   private <T, U> void setJSONDataImpl(List<T> data, Function<T, U> mapper)
   {
-    this.parameters.remove(Parameters.KEY_BINARY_DATA_SIZE);
-    // this.data = new JSONArray(data.size());
-    // for (T datum : data) {
-    //     this.data.add(mapper.apply(datum));
-    // }
-    this.data = new Object[data.size()];
+    Object[] values = new Object[data.size()];
     int i = 0;
     for (T datum : data) {
-      this.data[i++] = mapper.apply(datum);
+      values[i++] = mapper.apply(datum);
     }
+    setJSONData(values);
   }
 
   /**
@@ -157,8 +149,7 @@ public class InferInput {
     if (isBinaryData) {
       // setBinaryDataImpl(Booleans.asList(data), (buf, b) -> buf.put(b ?
       // (byte)1 : (byte)0));
-      this.binaryData = BinaryProtocol.toBytes(this.dataType, data);
-      this.updateBinaryDataSize();
+      setBinaryData(BinaryProtocol.toBytes(this.dataType, data));
     } else {
       setJSONDataImpl(Booleans.asList(data));
     }
@@ -179,8 +170,7 @@ public class InferInput {
         "Could not set boolean[] as data of type: %s", this.dataType);
     if (isBinaryData) {
       // setBinaryDataImpl(Bytes.asList(data), ByteBuffer::put);
-      this.binaryData = BinaryProtocol.toBytes(this.dataType, data);
-      this.updateBinaryDataSize();
+      setBinaryData(BinaryProtocol.toBytes(this.dataType, data));
     } else if (this.dataType.singed) {
       setJSONDataImpl(Bytes.asList(data));
     } else {
@@ -206,8 +196,7 @@ public class InferInput {
         "Could not set boolean[] as data of type: %s", this.dataType);
     if (isBinaryData) {
       // setBinaryDataImpl(Shorts.asList(data), ByteBuffer::putShort);
-      this.binaryData = BinaryProtocol.toBytes(this.dataType, data);
-      this.updateBinaryDataSize();
+      setBinaryData(BinaryProtocol.toBytes(this.dataType, data));
     } else if (this.dataType.singed) {
       setJSONDataImpl(Shorts.asList(data));
     } else {
@@ -234,8 +223,7 @@ public class InferInput {
         "Could not set boolean[] as data of type: %s", this.dataType);
     if (isBinaryData) {
       // setBinaryDataImpl(Ints.asList(data), ByteBuffer::putInt);
-      this.binaryData = BinaryProtocol.toBytes(this.dataType, data);
-      this.updateBinaryDataSize();
+      setBinaryData(BinaryProtocol.toBytes(this.dataType, data));
     } else {
       setJSONDataImpl(Ints.asList(data));
       if (this.dataType.singed) {
@@ -264,8 +252,7 @@ public class InferInput {
         this.dataType == DataType.INT64 || this.dataType == DataType.UINT64,
         "Could not set long[] as data of type: %s", this.dataType);
     if (isBinaryData) {
-      this.binaryData = BinaryProtocol.toBytes(this.dataType, data);
-      this.updateBinaryDataSize();
+      setBinaryData(BinaryProtocol.toBytes(this.dataType, data));
     } else if (this.dataType.singed) {
       setJSONDataImpl(Longs.asList(data));
     } else {
@@ -292,8 +279,7 @@ public class InferInput {
         this.dataType == DataType.FP32,
         "Could not set float[] as data of type: %s", this.dataType);
     if (isBinaryData) {
-      this.binaryData = BinaryProtocol.toBytes(this.dataType, data);
-      this.updateBinaryDataSize();
+      setBinaryData(BinaryProtocol.toBytes(this.dataType, data));
     } else {
       setJSONDataImpl(Floats.asList(data));
     }
@@ -313,8 +299,7 @@ public class InferInput {
         this.dataType == DataType.FP64,
         "Could not set double[] as data of type: %s", this.dataType);
     if (isBinaryData) {
-      this.binaryData = BinaryProtocol.toBytes(this.dataType, data);
-      this.updateBinaryDataSize();
+      setBinaryData(BinaryProtocol.toBytes(this.dataType, data));
     } else {
       setJSONDataImpl(Doubles.asList(data));
     }
@@ -334,20 +319,24 @@ public class InferInput {
         this.dataType == DataType.BYTES,
         "Could not set String[] as data of type: %s", this.dataType);
     if (isBinaryData) {
-      this.binaryData = BinaryProtocol.toBytes(this.dataType, data);
-      this.updateBinaryDataSize();
+      setBinaryData(BinaryProtocol.toBytes(this.dataType, data));
     } else {
-      // this.data = new JSONArray(data.length);
-      // this.data.addAll(Arrays.asList(data));
-      this.data = new Object[data.length];
-      System.arraycopy(data, 0, this.data, 0, data.length);
+      setJSONData(data.clone());
     }
   }
 
-  private void updateBinaryDataSize()
+  private void setJSONData(Object[] values)
   {
-    this.parameters.put(
-        Parameters.KEY_BINARY_DATA_SIZE, this.binaryData.length);
+    this.data = values;
+    this.binaryData = null;
+    this.parameters.remove(Parameters.KEY_BINARY_DATA_SIZE);
+  }
+
+  private void setBinaryData(byte[] bytes)
+  {
+    this.binaryData = bytes;
+    this.data = null;
+    this.parameters.put(Parameters.KEY_BINARY_DATA_SIZE, bytes.length);
   }
 
   public String getName() { return name; }
