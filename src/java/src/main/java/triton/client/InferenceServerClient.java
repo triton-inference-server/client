@@ -335,10 +335,6 @@ public class InferenceServerClient implements AutoCloseable {
         hasBinaryInput = true;
       }
     }
-    if (hasBinaryInput) {
-      arg.headers.put(
-          "Inference-Header-Content-Length", String.valueOf(jsonBytes.length));
-    }
 
     // Create target URI.
     URIBuilder ub = new URIBuilder(this.getUrl());
@@ -356,6 +352,10 @@ public class InferenceServerClient implements AutoCloseable {
     // Crete HttpPost, uri, body and headers.
     HttpPost post = new HttpPost(ub.build());
     arg.headers.forEach(post::setHeader);
+    if (hasBinaryInput) {
+      post.setHeader(
+          "Inference-Header-Content-Length", String.valueOf(jsonBytes.length));
+    }
     post.setEntity(new NByteArrayEntity(bodyBytes.toByteArray()));
     return post;
   }
