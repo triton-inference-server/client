@@ -28,8 +28,17 @@ package triton.client;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
+import com.sun.net.httpserver.Headers;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import org.apache.commons.io.IOUtils;
 import org.junit.Test;
 import triton.client.pojo.DataType;
 import triton.client.pojo.IOTensor;
@@ -71,6 +80,43 @@ public class InferInputTest {
     assertJSON(input, 2L);
     input.setData(new byte[] {3}, true);
     assertBinary(input);
+  }
+
+  @Test public void reuseArgumentsAcrossEncodings() throws Exception
+  {
+    HttpServer server =
+        HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    List<Headers> headers = Collections.synchronizedList(new ArrayList<>());
+    server.createContext("/v2/models/echo/infer", exchange -> {
+      IOUtils.toByteArray(exchange.getRequestBody());
+      headers.add(exchange.getRequestHeaders());
+      byte[] response = "{\"outputs\":[]}".getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200, response.length);
+      exchange.getResponseBody().write(response);
+      exchange.close();
+    });
+    server.start();
+    try (
+        InferenceServerClient client = new InferenceServerClient(
+            "127.0.0.1:" + server.getAddress().getPort(), 3000, 3000)) {
+      client.setRetryCnt(0);
+      InferInput input = new InferInput("X", new long[] {1}, DataType.INT32);
+      InferenceServerClient.InferArguments args =
+          new InferenceServerClient.InferArguments("echo", input)
+              .setHeader("X-Caller", "test");
+      input.setData(new int[] {1}, true);
+      client.infer(args);
+      input.setData(new int[] {2}, false);
+      client.infer(args);
+    }
+    finally {
+      server.stop(0);
+    }
+    assertEquals(2, headers.size());
+    assertNotNull(headers.get(0).getFirst("Inference-Header-Content-Length"));
+    assertNull(headers.get(1).getFirst("Inference-Header-Content-Length"));
+    assertEquals("test", headers.get(0).getFirst("X-Caller"));
+    assertEquals("test", headers.get(1).getFirst("X-Caller"));
   }
 
   @Test public void switchStringInputEncoding()
