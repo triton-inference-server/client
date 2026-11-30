@@ -184,6 +184,8 @@ class InferInput:
         self._input.parameters["shared_memory_byte_size"].int64_param = byte_size
         if offset != 0:
             self._input.parameters["shared_memory_offset"].int64_param = offset
+        elif "shared_memory_offset" in self._input.parameters:
+            del self._input.parameters["shared_memory_offset"]
         return self
 
     def _get_tensor(self):

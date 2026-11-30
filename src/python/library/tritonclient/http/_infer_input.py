@@ -220,6 +220,8 @@ class InferInput:
         self._parameters["shared_memory_byte_size"] = byte_size
         if offset != 0:
             self._parameters["shared_memory_offset"] = offset
+        else:
+            self._parameters.pop("shared_memory_offset", None)
         return self
 
     def _get_binary_data(self):
