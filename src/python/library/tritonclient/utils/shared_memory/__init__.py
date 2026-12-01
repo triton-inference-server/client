@@ -26,7 +26,6 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import os
 import struct
 import warnings
 from multiprocessing import shared_memory as mpshm
@@ -190,15 +189,18 @@ def get_contents_as_numpy(shm_handle, datatype, shape, offset=0):
             shape, datatype, buffer=shm_handle._mpsm_handle.buf[offset:]
         )
     else:
+        element_count = np.prod(shape)
+        if element_count == 0:
+            return np.empty(shape, dtype=np.object_)
         str_offset = offset
         val_buf = shm_handle._mpsm_handle.buf
         ii = 0
         strs = list()
-        while (ii % np.prod(shape) != 0) or (ii == 0):
-            l = struct.unpack_from("<I", val_buf, str_offset)[0]
+        while (ii % element_count != 0) or (ii == 0):
+            byte_length = struct.unpack_from("<I", val_buf, str_offset)[0]
             str_offset += 4
-            sb = struct.unpack_from("<{}s".format(l), val_buf, str_offset)[0]
-            str_offset += l
+            sb = struct.unpack_from("<{}s".format(byte_length), val_buf, str_offset)[0]
+            str_offset += byte_length
             strs.append(sb)
             ii += 1
 
