@@ -1,4 +1,4 @@
-// Copyright 2020-2025, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// Copyright 2020-2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
 // modification, are permitted provided that the following conditions
@@ -31,6 +31,7 @@
 #include <curl/curl.h>
 
 #include <atomic>
+#include <charconv>
 #include <climits>
 #include <cstdint>
 #include <deque>
@@ -61,6 +62,53 @@ namespace triton { namespace client {
 namespace {
 
 constexpr char kContentLengthHTTPHeader[] = "Content-Length";
+
+// The Content-Length of a response is only used as a hint for the initial
+// size of the buffer that holds the response, the buffer grows as data is
+// received. This is the largest size that is reserved up front.
+constexpr size_t kMaxResponseReserveByteSize = INT_MAX;
+
+enum class HeaderByteSizeStatus { NOT_FOUND, VALID, INVALID };
+
+// Read the value of the header 'name' from 'line', a single HTTP header line
+// as delivered by libcurl: not null-terminated and usually ending in CRLF.
+// The value must be an unsigned decimal number.
+//   NOT_FOUND: 'line' is not the header 'name'.
+//   VALID: 'line' is the header 'name' and 'byte_size' holds its value.
+//   INVALID: 'line' is the header 'name' but its value is not an unsigned
+//            decimal number that fits in size_t.
+HeaderByteSizeStatus
+ParseHeaderByteSize(
+    const char* line, const size_t line_size, const char* name,
+    size_t* byte_size)
+{
+  const size_t name_size = strlen(name);
+  if ((line_size <= name_size) || (line[name_size] != ':') ||
+      (strncasecmp(line, name, name_size) != 0)) {
+    return HeaderByteSizeStatus::NOT_FOUND;
+  }
+
+  // Skip the whitespace around the value.
+  const char* begin = line + name_size + 1;
+  const char* end = line + line_size;
+  while ((begin < end) && ((*begin == ' ') || (*begin == '\t'))) {
+    ++begin;
+  }
+  while ((begin < end) && ((*(end - 1) == ' ') || (*(end - 1) == '\t') ||
+                           (*(end - 1) == '\r') || (*(end - 1) == '\n'))) {
+    --end;
+  }
+
+  // The whole value must be consumed: no sign, no trailing characters.
+  size_t parsed = 0;
+  const auto result = std::from_chars(begin, end, parsed);
+  if ((result.ec != std::errc()) || (result.ptr != end)) {
+    return HeaderByteSizeStatus::INVALID;
+  }
+
+  *byte_size = parsed;
+  return HeaderByteSizeStatus::VALID;
+}
 
 //==============================================================================
 
@@ -362,13 +410,18 @@ class HttpInferRequest : public InferRequest {
   std::vector<std::pair<std::unique_ptr<char[]>, size_t>> compressed_data_;
 
   size_t response_json_size_;
+
+  // Set when the 'Inference-Header-Content-Length' header of the response
+  // could not be read as a byte size.
+  bool invalid_response_json_size_;
 };
 
 
 HttpInferRequest::HttpInferRequest(
     InferenceServerClient::OnCompleteFn callback, const bool verbose)
     : InferRequest(callback, verbose), header_list_(nullptr),
-      total_input_byte_size_(0), response_json_size_(0)
+      total_input_byte_size_(0), response_json_size_(0),
+      invalid_response_json_size_(false)
 {
 }
 
@@ -1044,8 +1097,21 @@ InferResultHttp::InferResultHttp(
     : infer_request_(infer_request)
 {
   size_t offset = infer_request->response_json_size_;
+  const size_t response_byte_size =
+      infer_request->infer_response_buffer_->size();
   if (infer_request->http_code_ == 499) {
     status_ = Error("Deadline Exceeded");
+  } else if (infer_request->invalid_response_json_size_) {
+    status_ = Error(
+        "unable to parse the '" +
+        std::string(kInferHeaderContentLengthHTTPHeader) +
+        "' header of the inference response");
+  } else if (offset > response_byte_size) {
+    status_ = Error(
+        "the '" + std::string(kInferHeaderContentLengthHTTPHeader) +
+        "' header (" + std::to_string(offset) +
+        ") exceeds the size of the inference response body (" +
+        std::to_string(response_byte_size) + ")");
   } else {
     if (offset != 0) {
       if (infer_request->verbose_) {
@@ -1062,6 +1128,8 @@ InferResultHttp::InferResultHttp(
       }
       status_ = response_json_.Parse(
           (char*)infer_request->infer_response_buffer_.get()->c_str());
+      // The whole response is the JSON, no binary data follows it.
+      offset = response_byte_size;
     }
   }
 
@@ -1101,6 +1169,18 @@ InferResultHttp::InferResultHttp(
             uint64_t data_size = 0;
             status_ = param_json.MemberAsUInt("binary_data_size", &data_size);
             if (!status_.IsOk()) {
+              break;
+            }
+
+            // The binary data of the output must be within the response.
+            // 'offset' never exceeds 'response_byte_size' at this point.
+            if (data_size > (response_byte_size - offset)) {
+              status_ = Error(
+                  "'binary_data_size' (" + std::to_string(data_size) +
+                  ") of output '" + output_name +
+                  "' exceeds the remaining size of the inference response "
+                  "body (" +
+                  std::to_string(response_byte_size - offset) + ")");
               break;
             }
 
@@ -2043,31 +2123,29 @@ InferenceServerHttpClient::InferResponseHeaderHandler(
 {
   HttpInferRequest* request = reinterpret_cast<HttpInferRequest*>(userp);
 
-  char* buf = reinterpret_cast<char*>(contents);
-  size_t byte_size = size * nmemb;
+  const char* buf = reinterpret_cast<const char*>(contents);
+  const size_t byte_size = size * nmemb;
 
-  size_t idx = strlen(kInferHeaderContentLengthHTTPHeader);
-  size_t length_idx = strlen(kContentLengthHTTPHeader);
-  if ((idx < byte_size) &&
-      !strncasecmp(buf, kInferHeaderContentLengthHTTPHeader, idx)) {
-    while ((idx < byte_size) && (buf[idx] != ':')) {
-      ++idx;
-    }
-
-    if (idx < byte_size) {
-      std::string hdr(buf + idx + 1, byte_size - idx - 1);
-      request->response_json_size_ = std::stoi(hdr);
-    }
+  size_t header_byte_size = 0;
+  const HeaderByteSizeStatus status = ParseHeaderByteSize(
+      buf, byte_size, kInferHeaderContentLengthHTTPHeader, &header_byte_size);
+  if (status == HeaderByteSizeStatus::VALID) {
+    request->response_json_size_ = header_byte_size;
+  } else if (status == HeaderByteSizeStatus::INVALID) {
+    // Reported through the status of the inference result.
+    request->invalid_response_json_size_ = true;
   } else if (
-      (length_idx < byte_size) &&
-      !strncasecmp(buf, kContentLengthHTTPHeader, length_idx)) {
-    while ((length_idx < byte_size) && (buf[length_idx] != ':')) {
-      ++length_idx;
+      ParseHeaderByteSize(
+          buf, byte_size, kContentLengthHTTPHeader, &header_byte_size) ==
+      HeaderByteSizeStatus::VALID) {
+    // The reserved size is only a hint, the response is still received if
+    // the reservation can not be made.
+    try {
+      request->infer_response_buffer_->reserve(
+          std::min(header_byte_size, kMaxResponseReserveByteSize));
     }
-
-    if (length_idx < byte_size) {
-      std::string hdr(buf + length_idx + 1, byte_size - length_idx - 1);
-      request->infer_response_buffer_->reserve(std::stoi(hdr));
+    catch (...) {
+      // The buffer grows as the response is received.
     }
   }
 
@@ -2086,7 +2164,14 @@ InferenceServerHttpClient::InferResponseHandler(
 
   char* buf = reinterpret_cast<char*>(contents);
   size_t result_bytes = size * nmemb;
-  request->infer_response_buffer_->append(buf, result_bytes);
+  try {
+    request->infer_response_buffer_->append(buf, result_bytes);
+  }
+  catch (...) {
+    // The data can not be buffered. Returning a size that differs from the
+    // size received makes libcurl fail the transfer with an error.
+    return 0;
+  }
 
   // InferResponseHandler may be called multiple times so we overwrite
   // RECV_END so that we always have the time of the last.
@@ -2354,7 +2439,14 @@ InferenceServerHttpClient::ResponseHandler(
   std::string* response_string = reinterpret_cast<std::string*>(userp);
   uint8_t* buf = reinterpret_cast<uint8_t*>(contents);
   size_t result_bytes = size * nmemb;
-  std::copy(buf, buf + result_bytes, std::back_inserter(*response_string));
+  try {
+    std::copy(buf, buf + result_bytes, std::back_inserter(*response_string));
+  }
+  catch (...) {
+    // The data can not be buffered. Returning a size that differs from the
+    // size received makes libcurl fail the transfer with an error.
+    return 0;
+  }
   return result_bytes;
 }
 
