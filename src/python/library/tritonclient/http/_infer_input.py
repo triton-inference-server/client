@@ -168,7 +168,7 @@ class InferInput:
                             # if we want to use the binary_data=False. JSON requires
                             # the input to be a UTF-8 string.
                             if input_tensor.dtype == np.object_:
-                                if type(obj.item()) == bytes:
+                                if isinstance(obj.item(), bytes):
                                     self._data.append(str(obj.item(), encoding="utf-8"))
                                 else:
                                     self._data.append(str(obj.item()))
