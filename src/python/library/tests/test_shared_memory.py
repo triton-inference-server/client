@@ -1,4 +1,4 @@
-# Copyright 2024, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# Copyright 2024-2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions
@@ -25,6 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import unittest
+import uuid
 
 import numpy
 import tritonclient.utils as utils
@@ -177,6 +178,26 @@ class SharedMemoryTest(unittest.TestCase):
         )
 
         self.assertTrue(numpy.array_equal(bytes_tensor, shm_tensor))
+
+    def test_empty_numpy_bytes(self):
+        key = "triton-empty-bytes-" + uuid.uuid4().hex
+        handle = shm.create_shared_memory_region(key, key, 64, create_only=True)
+        try:
+            bytes_tensor = numpy.array([b"x"], dtype=object)
+            serialized = utils.serialize_byte_tensor(bytes_tensor)
+            shm.set_shared_memory_region(handle, [serialized])
+
+            for datatype in (numpy.object_, numpy.bytes_):
+                scalar = shm.get_contents_as_numpy(handle, datatype, [])
+                self.assertEqual(scalar.shape, ())
+                self.assertEqual(scalar.item(), b"x")
+                for shape in ((0,), (0, 2), (2, 0)):
+                    with self.subTest(datatype=datatype, shape=shape):
+                        empty = shm.get_contents_as_numpy(handle, datatype, shape)
+                        self.assertEqual(empty.shape, shape)
+                        self.assertEqual(empty.dtype, numpy.object_)
+        finally:
+            shm.destroy_shared_memory_region(handle)
 
 
 if __name__ == "__main__":
