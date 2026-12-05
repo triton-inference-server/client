@@ -27,6 +27,7 @@
 cmake_minimum_required(VERSION 3.31.8)
 
 project(tritonclient LANGUAGES C CXX)
+# pr-bridge change-set test (TRI-2237); do not merge.
 
 # Use C++20 standard as Triton's minimum required.
 set(TRITON_MIN_CXX_STANDARD 20 CACHE STRING "The minimum C++ standard which features are requested to build this target.")
