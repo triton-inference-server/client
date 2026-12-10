@@ -34,7 +34,28 @@ if(TRITON_ENABLE_CC_HTTP AND TRITON_ENABLE_CC_GRPC)
   #
   # image_client
   #
-  find_package(OpenCV REQUIRED)
+  # image_client only needs OpenCV core, imgproc and imgcodecs. Ask for just
+  # those so the video modules (videoio -> FFmpeg) are not linked. If the
+  # distro has no OpenCVConfig.cmake (on Ubuntu it ships in libopencv-dev,
+  # which pulls in FFmpeg and its codec libraries), locate the pieces directly.
+  find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs)
+  if(NOT OpenCV_FOUND)
+    find_path(
+      OpenCV_INCLUDE_DIRS
+      NAMES opencv2/core.hpp
+      PATH_SUFFIXES opencv4 opencv
+    )
+    set(OpenCV_LIBS "")
+    foreach(_ocv_mod core imgproc imgcodecs)
+      find_library(OpenCV_${_ocv_mod}_LIB NAMES opencv_${_ocv_mod})
+      list(APPEND OpenCV_LIBS ${OpenCV_${_ocv_mod}_LIB})
+    endforeach()
+    if(NOT OpenCV_INCLUDE_DIRS OR NOT OpenCV_core_LIB
+       OR NOT OpenCV_imgproc_LIB OR NOT OpenCV_imgcodecs_LIB)
+      message(FATAL_ERROR
+        "OpenCV (core, imgproc, imgcodecs) is required to build image_client")
+    endif()
+  endif()
   add_executable(
     image_client
     image_client.cc
