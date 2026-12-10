@@ -90,6 +90,8 @@ class InferRequestedOutput:
         self._parameters["shared_memory_byte_size"] = byte_size
         if offset != 0:
             self._parameters["shared_memory_offset"] = offset
+        else:
+            self._parameters.pop("shared_memory_offset", None)
 
     def unset_shared_memory(self):
         """Clears the shared memory option set by the last call to
