@@ -1,4 +1,4 @@
-# Copyright 2020-2025, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# Copyright 2020-2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions
@@ -34,7 +34,17 @@ if(TRITON_ENABLE_CC_HTTP AND TRITON_ENABLE_CC_GRPC)
   #
   # image_client
   #
-  find_package(OpenCV REQUIRED)
+  # OpenCVConfig.cmake ships only in Ubuntu's libopencv-dev, which pulls in
+  # libopencv-videoio and FFmpeg. Fall back to the per-module -dev packages.
+  find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs)
+  if(NOT OpenCV_FOUND)
+    find_path(OpenCV_INCLUDE_DIRS opencv2/core.hpp PATH_SUFFIXES opencv4 REQUIRED)
+    set(OpenCV_LIBS "")
+    foreach(_ocv_mod core imgproc imgcodecs)
+      find_library(OpenCV_${_ocv_mod}_LIB opencv_${_ocv_mod} REQUIRED)
+      list(APPEND OpenCV_LIBS ${OpenCV_${_ocv_mod}_LIB})
+    endforeach()
+  endif()
   add_executable(
     image_client
     image_client.cc
