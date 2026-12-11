@@ -39,7 +39,11 @@ if(TRITON_ENABLE_CC_HTTP AND TRITON_ENABLE_CC_GRPC)
   find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs)
   if(NOT OpenCV_FOUND)
     find_path(OpenCV_INCLUDE_DIRS opencv2/core.hpp PATH_SUFFIXES opencv4 REQUIRED)
-    set(OpenCV_LIBS opencv_core opencv_imgproc opencv_imgcodecs)
+    set(OpenCV_LIBS "")
+    foreach(_ocv_mod core imgproc imgcodecs)
+      find_library(OpenCV_${_ocv_mod}_LIB opencv_${_ocv_mod} REQUIRED)
+      list(APPEND OpenCV_LIBS ${OpenCV_${_ocv_mod}_LIB})
+    endforeach()
   endif()
   add_executable(
     image_client
