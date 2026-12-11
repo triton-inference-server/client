@@ -34,42 +34,12 @@ if(TRITON_ENABLE_CC_HTTP AND TRITON_ENABLE_CC_GRPC)
   #
   # image_client
   #
-  # image_client only needs OpenCV core, imgproc and imgcodecs. Ask for just
-  # those so the video modules (videoio -> FFmpeg) are not linked. OpenCV 2 has
-  # no imgcodecs module (imdecode is in highgui there), so try that set next.
-  # If the distro has no OpenCVConfig.cmake (on Ubuntu it ships in
-  # libopencv-dev, which pulls in FFmpeg and its codec libraries), locate the
-  # pieces directly.
+  # OpenCVConfig.cmake ships only in Ubuntu's libopencv-dev, which pulls in
+  # libopencv-videoio and FFmpeg. Fall back to the per-module -dev packages.
   find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs)
   if(NOT OpenCV_FOUND)
-    find_package(OpenCV QUIET COMPONENTS core imgproc highgui)
-  endif()
-  if(NOT OpenCV_FOUND)
-    find_path(
-      OpenCV_INCLUDE_DIRS
-      NAMES opencv2/core.hpp
-      PATH_SUFFIXES opencv4 opencv
-    )
-    set(_ocv_modules core imgproc imgcodecs)
-    if(OpenCV_INCLUDE_DIRS AND NOT EXISTS
-       "${OpenCV_INCLUDE_DIRS}/opencv2/imgcodecs.hpp")
-      set(_ocv_modules core imgproc highgui)
-    endif()
-    set(OpenCV_LIBS "")
-    set(_ocv_missing "")
-    foreach(_ocv_mod ${_ocv_modules})
-      find_library(OpenCV_${_ocv_mod}_LIB NAMES opencv_${_ocv_mod})
-      if(OpenCV_${_ocv_mod}_LIB)
-        list(APPEND OpenCV_LIBS ${OpenCV_${_ocv_mod}_LIB})
-      else()
-        list(APPEND _ocv_missing ${_ocv_mod})
-      endif()
-    endforeach()
-    if(NOT OpenCV_INCLUDE_DIRS OR _ocv_missing)
-      message(FATAL_ERROR
-        "OpenCV (${_ocv_modules}) is required to build image_client; "
-        "headers: '${OpenCV_INCLUDE_DIRS}', missing libraries: '${_ocv_missing}'")
-    endif()
+    find_path(OpenCV_INCLUDE_DIRS opencv2/core.hpp PATH_SUFFIXES opencv4 REQUIRED)
+    set(OpenCV_LIBS opencv_core opencv_imgproc opencv_imgcodecs)
   endif()
   add_executable(
     image_client
