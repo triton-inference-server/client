@@ -71,6 +71,17 @@ class SharedMemoryTest(unittest.TestCase):
                 shm.create_shared_memory_region("dummy_data", "/dummy_data", -1)
             )
 
+    def test_set_region_scalar(self):
+        scalar = numpy.array(42, dtype=numpy.int32)
+        handle = shm.create_shared_memory_region("shm_name", "shm_key", scalar.nbytes)
+        self.shm_handles.append(handle)
+
+        shm.set_shared_memory_region(handle, [scalar])
+        result = shm.get_contents_as_numpy(handle, scalar.dtype, scalar.shape)
+
+        self.assertEqual(result.shape, ())
+        self.assertEqual(result.item(), scalar.item())
+
     def test_set_region_offset(self):
         large_tensor = numpy.ones([4, 4], dtype=numpy.float32)
         large_size = 64
