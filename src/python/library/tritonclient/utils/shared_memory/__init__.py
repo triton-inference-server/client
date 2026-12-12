@@ -157,7 +157,7 @@ def set_shared_memory_region(shm_handle, input_values, offset=0):
                     input_value.dtype,
                     buffer=shm_handle._mpsm_handle.buf[offset:],
                 )
-                shm_tensor_view[:] = input_value[:]
+                shm_tensor_view[...] = input_value
                 offset += input_value.nbytes
     except Exception as ex:
         raise SharedMemoryException("unable to set the shared memory region") from ex
