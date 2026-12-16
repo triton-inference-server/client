@@ -65,8 +65,9 @@ public class SimpleInferClient {
         new InferRequestedOutput("OUTPUT0", isBinary0),
         new InferRequestedOutput("OUTPUT1", isBinary1));
 
-    try (InferenceServerClient client =
-             new InferenceServerClient("0.0.0.0:8000", 5000, 5000)) {
+    try (
+        InferenceServerClient client =
+            new InferenceServerClient("0.0.0.0:8000", 5000, 5000)) {
       InferResult result = client.infer("simple", inputs, outputs);
 
       // Get the output arrays from the results
@@ -77,17 +78,20 @@ public class SimpleInferClient {
       for (int i = 0; i < op0.length; i++) {
         System.out.println(
             Integer.toString(lst_0.get(i)) + " + "
-            + Integer.toString(lst_1.get(i)) + " = " + Integer.toString(op0[i]));
+            + Integer.toString(lst_1.get(i)) + " = "
+            + Integer.toString(op0[i]));
         System.out.println(
             Integer.toString(lst_0.get(i)) + " - "
-            + Integer.toString(lst_1.get(i)) + " = " + Integer.toString(op1[i]));
+            + Integer.toString(lst_1.get(i)) + " = "
+            + Integer.toString(op1[i]));
 
         if (op0[i] != (lst_0.get(i) + lst_1.get(i))) {
           throw new IllegalStateException("OUTPUT0 contains incorrect sum");
         }
 
         if (op1[i] != (lst_0.get(i) - lst_1.get(i))) {
-          throw new IllegalStateException("OUTPUT1 contains incorrect difference");
+          throw new IllegalStateException(
+              "OUTPUT1 contains incorrect difference");
         }
       }
     }
