@@ -31,7 +31,7 @@ from tritonclient.utils import _dlpack
 class DLPackValidationTest(unittest.TestCase):
     def test_unsupported_dtype_reports_reason(self):
         for dtype, reason in (
-            ("BYTES", "DLPack currently doesn't suppose BYTES type"),
+            ("BYTES", "DLPack currently doesn't support BYTES type"),
             ("FP128", "unknown data type 'FP128'"),
         ):
             with self.subTest(dtype=dtype), self.assertRaisesRegex(Exception, reason):
