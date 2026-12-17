@@ -123,7 +123,7 @@ def _raise_error(msg):
     """
     Raise error with the provided message
     """
-    raise Exception(msg=msg) from None
+    raise Exception(msg) from None
 
 
 # Use as managed context in DLPack that doesn't hold ownership of the
@@ -208,7 +208,7 @@ def triton_to_dlpack_dtype(dtype):
         type_code = DLDataTypeCode.kDLBfloat
         bits = 16
     elif dtype == "BYTES":
-        _raise_error("DLPack currently doesn't suppose BYTES type")
+        _raise_error("DLPack currently doesn't support BYTES type")
     else:
         _raise_error(
             "Can not covert unknown data type '{}' to DLPack data type".format(dtype)
