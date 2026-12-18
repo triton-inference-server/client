@@ -75,6 +75,8 @@ class TestStreamClose(unittest.TestCase):
         data.set_data_from_numpy(np.zeros(1, dtype=np.float32))
         self._client.async_stream_infer("model", [data], request_id="1")
         self.assertTrue(received.wait(10))
+        # Guard against the helper silently matching nothing.
+        self.assertGreater(len(_request_consumer_threads()), 0)
         self._client.stop_stream(cancel_requests=cancel_requests)
 
     def test_stop_stream_releases_request_thread(self):
