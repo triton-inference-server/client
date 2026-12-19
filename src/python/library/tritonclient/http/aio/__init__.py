@@ -747,6 +747,9 @@ class InferenceServerClient(InferenceServerClientBase):
             custom_parameters=parameters,
         )
 
+        if headers is not None:
+            headers = headers.copy()
+
         if request_compression_algorithm == "gzip":
             if headers is None:
                 headers = {}

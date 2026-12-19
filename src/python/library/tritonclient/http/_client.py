@@ -1421,7 +1421,8 @@ class InferenceServerClient(InferenceServerClientBase):
         request_compression_algorithm : str
             Optional HTTP compression algorithm to use for the request body on client side.
             Currently supports "deflate", "gzip" and None. By default, no
-            compression is used.
+            compression is used. Inference-specific headers are set on a copy
+            of the supplied headers.
         response_compression_algorithm : str
             Optional HTTP compression algorithm to request for the response body.
             Note that the response may not be compressed if the server does not
@@ -1452,6 +1453,9 @@ class InferenceServerClient(InferenceServerClientBase):
             timeout=timeout,
             custom_parameters=parameters,
         )
+
+        if headers is not None:
+            headers = headers.copy()
 
         if request_compression_algorithm == "gzip":
             if headers is None:
@@ -1617,6 +1621,9 @@ class InferenceServerClient(InferenceServerClientBase):
             timeout=timeout,
             custom_parameters=parameters,
         )
+
+        if headers is not None:
+            headers = headers.copy()
 
         if request_compression_algorithm == "gzip":
             if headers is None:
