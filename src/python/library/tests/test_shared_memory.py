@@ -24,10 +24,13 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import multiprocessing
 import os
 import subprocess
 import sys
+import threading
 import unittest
+from contextlib import contextmanager
 from multiprocessing import resource_tracker, shared_memory
 from unittest.mock import patch
 
@@ -209,6 +212,73 @@ class SharedMemoryTest(unittest.TestCase):
             shm.destroy_shared_memory_region(new_handle)
             shm.destroy_shared_memory_region(old_handle)
         unregister.assert_called_once()
+
+    @staticmethod
+    def _open_and_destroy_region():
+        shm.destroy_shared_memory_region(
+            shm.create_shared_memory_region("shm_name", "shm_key", 64)
+        )
+
+    @contextmanager
+    def _other_thread_opening_region(self):
+        # runs the body of the with statement while another thread is in the middle
+        # of opening a region
+        owner = shared_memory.SharedMemory("shm_key", create=True, size=64)
+        open_region = shared_memory.SharedMemory
+        opening = threading.Event()
+        body_done = threading.Event()
+
+        def open_slowly(*args, **kwargs):
+            if threading.current_thread() is thread:
+                opening.set()
+                # a fork waits until the region is open, so do not wait for long
+                body_done.wait(1)
+            return open_region(*args, **kwargs)
+
+        thread = threading.Thread(target=self._open_and_destroy_region)
+        try:
+            with patch.object(shared_memory, "SharedMemory", open_slowly):
+                thread.start()
+                self.assertTrue(opening.wait(10))
+                yield
+                body_done.set()
+                thread.join()
+        finally:
+            owner.close()
+            owner.unlink()
+
+    @unittest.skipIf(
+        sys.version_info >= (3, 13) or not hasattr(os, "fork"),
+        "Only Python versions before 3.13 use a lock, which matters for a fork",
+    )
+    def test_open_region_after_fork(self):
+        # a process forked while another thread opens a region can open regions too
+        process = multiprocessing.get_context("fork").Process(
+            target=self._open_and_destroy_region
+        )
+        with self._other_thread_opening_region():
+            process.start()
+            process.join(10)
+        if process.exitcode is None:
+            process.kill()
+            process.join()
+        self.assertEqual(process.exitcode, 0)
+
+    @unittest.skipIf(
+        sys.version_info >= (3, 13) or os.name == "nt",
+        "Only Python versions before 3.13 replace the registration",
+    )
+    def test_register_region_of_other_thread(self):
+        # regions that other threads create meanwhile are still registered
+        with patch.object(
+            resource_tracker, "register", wraps=resource_tracker.register
+        ) as register:
+            with self._other_thread_opening_region():
+                register.reset_mock()
+                region = shared_memory.SharedMemory(create=True, size=8)
+            region.close()
+            region.unlink()
+        register.assert_called_once_with(region._name, "shared_memory")
 
     def test_numpy_bytes(self):
         int_tensor = numpy.arange(start=0, stop=16, dtype=numpy.int32)
