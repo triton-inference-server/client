@@ -1453,6 +1453,10 @@ class InferenceServerClient(InferenceServerClientBase):
             custom_parameters=parameters,
         )
 
+        # Copy so that the headers added below stay out of the caller's dict
+        if headers is not None:
+            headers = dict(headers)
+
         if request_compression_algorithm == "gzip":
             if headers is None:
                 headers = {}
@@ -1617,6 +1621,10 @@ class InferenceServerClient(InferenceServerClientBase):
             timeout=timeout,
             custom_parameters=parameters,
         )
+
+        # Copy so that the headers added below stay out of the caller's dict
+        if headers is not None:
+            headers = dict(headers)
 
         if request_compression_algorithm == "gzip":
             if headers is None:
