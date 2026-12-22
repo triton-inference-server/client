@@ -28,12 +28,24 @@
 
 import os
 import struct
+import sys
+import threading
 import warnings
+from multiprocessing import resource_tracker
 from multiprocessing import shared_memory as mpshm
 
 import numpy as np
 
 _key_mapping = {}
+_register_lock = threading.Lock()
+if hasattr(os, "register_at_fork"):
+    # Without this, a process forked while another thread holds the lock could
+    # never open a region
+    os.register_at_fork(
+        before=_register_lock.acquire,
+        after_in_parent=_register_lock.release,
+        after_in_child=_register_lock.release,
+    )
 
 
 class SharedMemoryRegion:
@@ -45,6 +57,33 @@ class SharedMemoryRegion:
         self._triton_shm_name = triton_shm_name
         self._shm_key = shm_key
         self._mpsm_handle = None
+
+
+def _open_untracked(shm_key):
+    """Open an existing region without registering it with the resource tracker.
+
+    Python registers every region a process opens, and unlinks the registered
+    regions when that process exits, even if another process created them
+    (https://github.com/python/cpython/issues/82300).
+    """
+    if sys.version_info >= (3, 13):
+        return mpshm.SharedMemory(shm_key, track=False)
+
+    # Older versions have no option for it, so skip the registration that this
+    # thread does while it opens the region.
+    thread_id = threading.get_ident()
+
+    def register(name, rtype):
+        if threading.get_ident() != thread_id:
+            original_register(name, rtype)
+
+    with _register_lock:
+        original_register = resource_tracker.register
+        resource_tracker.register = register
+        try:
+            return mpshm.SharedMemory(shm_key)
+        finally:
+            resource_tracker.register = original_register
 
 
 def create_shared_memory_region(triton_shm_name, shm_key, byte_size, create_only=False):
@@ -79,7 +118,11 @@ def create_shared_memory_region(triton_shm_name, shm_key, byte_size, create_only
     # Check whether the region exists before creating it
     if not create_only:
         try:
-            shm_handle._mpsm_handle = mpshm.SharedMemory(shm_key)
+            if shm_key in _key_mapping and _key_mapping[shm_key]["needs_unlink"]:
+                # This process created the region and has to unlink it
+                shm_handle._mpsm_handle = mpshm.SharedMemory(shm_key)
+            else:
+                shm_handle._mpsm_handle = _open_untracked(shm_key)
             if shm_key not in _key_mapping:
                 _key_mapping[shm_key] = {
                     "needs_unlink": False,
@@ -102,6 +145,8 @@ def create_shared_memory_region(triton_shm_name, shm_key, byte_size, create_only
         if shm_key not in _key_mapping:
             _key_mapping[shm_key] = {"needs_unlink": False, "active_handle_count": 0}
         _key_mapping[shm_key]["needs_unlink"] = True
+        # Unlink with the handle that is known to the resource tracker
+        _key_mapping[shm_key]["created_handle"] = shm_handle._mpsm_handle
         _key_mapping[shm_key]["active_handle_count"] += 1
 
     if byte_size > shm_handle._mpsm_handle.size:
@@ -246,7 +291,7 @@ def destroy_shared_memory_region(shm_handle):
     if _key_mapping[shm_handle._shm_key]["active_handle_count"] == 0:
         try:
             if _key_mapping[shm_handle._shm_key]["needs_unlink"]:
-                shm_handle._mpsm_handle.unlink()
+                _key_mapping[shm_handle._shm_key]["created_handle"].unlink()
         finally:
             _key_mapping.pop(shm_handle._shm_key)
 

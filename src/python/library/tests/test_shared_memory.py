@@ -24,7 +24,12 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import os
+import subprocess
+import sys
 import unittest
+from multiprocessing import resource_tracker, shared_memory
+from unittest.mock import patch
 
 import numpy
 import tritonclient.utils as utils
@@ -162,6 +167,48 @@ class SharedMemoryTest(unittest.TestCase):
 
         shm.destroy_shared_memory_region(self.shm_handles.pop(0))
         self.assertEqual(len(shm.mapped_shared_memory_regions()), 0)
+
+    def test_destroy_in_other_process(self):
+        # a process that only opened the region should not remove it, neither when
+        # it destroys its handle nor when it exits
+        cpu_tensor = numpy.arange(16, dtype=numpy.float32)
+        self.shm_handles.append(
+            shm.create_shared_memory_region("shm_name", "shm_key", cpu_tensor.nbytes)
+        )
+        shm.set_shared_memory_region(self.shm_handles[0], [cpu_tensor])
+
+        code = (
+            "import tritonclient.utils.shared_memory as shm\n"
+            "handle = shm.create_shared_memory_region('shm_name', 'shm_key', 64)\n"
+            "shm.destroy_shared_memory_region(handle)\n"
+        )
+        # capturing the output also waits for the resource tracker of the process
+        subprocess.run([sys.executable, "-c", code], check=True, capture_output=True)
+
+        # would be a new region filled with zeros if the first one was removed
+        self.shm_handles.append(
+            shm.create_shared_memory_region("shm_name", "shm_key", cpu_tensor.nbytes)
+        )
+        shm_tensor = shm.get_contents_as_numpy(self.shm_handles[1], numpy.float32, [16])
+        self.assertTrue(numpy.array_equal(cpu_tensor, shm_tensor))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no resource tracker")
+    def test_destroy_recreated_region(self):
+        # this process opens a region, which its owner then removes, and creates a
+        # new one with the same key. Its last handle belongs to the old region, but
+        # the new one still has to be removed from the resource tracker.
+        owner = shared_memory.SharedMemory("shm_key", create=True, size=64)
+        old_handle = shm.create_shared_memory_region("shm_name", "shm_key", 64)
+        owner.close()
+        owner.unlink()
+        new_handle = shm.create_shared_memory_region("shm_name", "shm_key", 64)
+
+        with patch.object(
+            resource_tracker, "unregister", wraps=resource_tracker.unregister
+        ) as unregister:
+            shm.destroy_shared_memory_region(new_handle)
+            shm.destroy_shared_memory_region(old_handle)
+        unregister.assert_called_once()
 
     def test_numpy_bytes(self):
         int_tensor = numpy.arange(start=0, stop=16, dtype=numpy.int32)
