@@ -31,12 +31,19 @@ except ModuleNotFoundError as error:
     raise RuntimeError(
         "The installation does not include http support. Specify 'http' or 'all' while installing the tritonclient package to include the support"
     ) from error
+import asyncio
+import gzip
+import json
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import rapidjson
 from tritonclient.http import *
 from tritonclient.http._client import _raise_if_error
+from tritonclient.http.aio import InferenceServerClient as AsyncInferenceServerClient
 from tritonclient.utils import *
 
 json_error_response = """{
@@ -115,3 +122,92 @@ class TestInferenceServerClient(unittest.TestCase):
 
         with self.assertRaises(InferenceServerException):
             _raise_if_error(self.response)
+
+    def test_inference_headers_are_local_to_each_request(self):
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                requests.append(
+                    (self.headers, self.rfile.read(int(self.headers["Content-Length"])))
+                )
+                body = b'{"model_name":"m","outputs":[]}'
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, args=(0.01,))
+            thread.start()
+            url = f"127.0.0.1:{server.server_port}"
+            try:
+                for transport in ("sync", "gevent", "asyncio"):
+                    with self.subTest(transport=transport):
+                        requests.clear()
+                        headers = {"X-Test": "retained"}
+                        values = np.array([42], dtype=np.int32)
+                        binary_input = InferInput("x", [1], "INT32")
+                        binary_input.set_data_from_numpy(values)
+                        json_input = InferInput("x", [1], "INT32")
+                        json_input.set_data_from_numpy(values, binary_data=False)
+                        calls = [
+                            (
+                                binary_input,
+                                {
+                                    "request_compression_algorithm": "gzip",
+                                    "response_compression_algorithm": "gzip",
+                                },
+                            ),
+                            (json_input, {}),
+                        ]
+
+                        async def infer_asyncio():
+                            async with AsyncInferenceServerClient(url) as client:
+                                for tensor, options in calls:
+                                    await client.infer(
+                                        "m", [tensor], headers=headers, **options
+                                    )
+
+                        if transport == "asyncio":
+                            asyncio.run(infer_asyncio())
+                        else:
+                            with InferenceServerClient(url) as client:
+                                for tensor, options in calls:
+                                    if transport == "sync":
+                                        client.infer(
+                                            "m", [tensor], headers=headers, **options
+                                        )
+                                    else:
+                                        client.async_infer(
+                                            "m", [tensor], headers=headers, **options
+                                        ).get_result()
+
+                        (binary_headers, binary_body), (
+                            json_headers,
+                            json_body,
+                        ) = requests
+                        self.assertEqual(binary_headers["Content-Encoding"], "gzip")
+                        self.assertEqual(binary_headers["Accept-Encoding"], "gzip")
+                        self.assertEqual(binary_headers["X-Test"], "retained")
+                        header_size = int(
+                            binary_headers["Inference-Header-Content-Length"]
+                        )
+                        self.assertEqual(
+                            gzip.decompress(binary_body)[header_size:], values.tobytes()
+                        )
+                        self.assertEqual(
+                            (
+                                json_headers["Content-Encoding"],
+                                json_headers["Inference-Header-Content-Length"],
+                            ),
+                            (None, None),
+                        )
+                        self.assertEqual(json_headers["X-Test"], "retained")
+                        self.assertEqual(
+                            json.loads(json_body)["inputs"][0]["data"], [42]
+                        )
+                        self.assertEqual(headers, {"X-Test": "retained"})
+            finally:
+                server.shutdown()
+                thread.join()
