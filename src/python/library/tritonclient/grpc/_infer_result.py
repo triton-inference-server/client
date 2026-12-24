@@ -83,7 +83,9 @@ class InferResult:
                             dtype=triton_to_np_dtype(datatype),
                         )
                 elif len(output.contents.bytes_contents) != 0:
-                    np_array = np.array(output.contents.bytes_contents, copy=False)
+                    np_array = np.asarray(
+                        output.contents.bytes_contents, dtype=np.object_
+                    )
                 else:
                     np_array = np.empty(0, dtype=triton_to_np_dtype(datatype))
                 np_array = np_array.reshape(shape)
