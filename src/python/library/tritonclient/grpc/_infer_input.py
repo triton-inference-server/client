@@ -132,13 +132,7 @@ class InferInput:
                 error_message += " Since r26.06, BF16 inputs must use ml_dtypes.bfloat16 instead of np.float32 truncation; create a numpy array with `np.array(data, dtype=ml_dtypes.bfloat16)`."
             raise_error(error_message)
 
-        valid_shape = True
-        if len(self._input.shape) != len(input_tensor.shape):
-            valid_shape = False
-        for i in range(len(self._input.shape)):
-            if self._input.shape[i] != input_tensor.shape[i]:
-                valid_shape = False
-        if not valid_shape:
+        if tuple(self._input.shape) != input_tensor.shape:
             raise_error(
                 "got unexpected numpy array shape [{}], expected [{}]".format(
                     str(input_tensor.shape)[1:-1], str(self._input.shape)[1:-1]
