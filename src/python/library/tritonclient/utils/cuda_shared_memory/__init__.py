@@ -344,7 +344,7 @@ def set_shared_memory_region_from_dlpack(cuda_shm_handle, input_values):
         # set (cudaMemcpy). There is no need to transfer ownership of
         # 'dl_managed_tensor': the data has been copied out when dlpack
         # capsule is out of scope.
-        dlcapsule = _dlpack.get_dlpack_capsule(input_value, stream.getPtr())
+        dlcapsule = _dlpack.get_dlpack_capsule(input_value, int(stream))
         dmt = _dlpack.get_managed_tensor(dlcapsule)
         if not _dlpack.is_contiguous_data(
             dmt.dl_tensor.ndim, dmt.dl_tensor.shape, dmt.dl_tensor.strides
