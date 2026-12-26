@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-# Copyright 2022-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# Copyright 2022-2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions
@@ -701,6 +701,9 @@ class InferenceServerClient(InferenceServerClientBase):
             Async iterator that yields a dict(s) consists of the input
             parameters to the :py:meth:`tritonclient.grpc.InferenceServerClient.async_stream_infer` function defined in
             :py:class:`tritonclient.grpc.InferenceServerClient`.
+            Set ``enable_empty_final_response`` to True in a request dict to
+            receive an empty response when a decoupled model sends only
+            the final flag.
         stream_timeout : float
             Optional stream timeout. The stream will be closed once the
             specified timeout expires.
@@ -762,7 +765,7 @@ class InferenceServerClient(InferenceServerClientBase):
                 if "parameters" not in inputs:
                     inputs["parameters"] = None
 
-                yield _get_inference_request(
+                request = _get_inference_request(
                     model_name=inputs["model_name"],
                     inputs=inputs["inputs"],
                     model_version=inputs["model_version"],
@@ -775,6 +778,11 @@ class InferenceServerClient(InferenceServerClientBase):
                     timeout=inputs["timeout"],
                     parameters=inputs["parameters"],
                 )
+                if inputs.get("enable_empty_final_response", False):
+                    request.parameters[
+                        "triton_enable_empty_final_response"
+                    ].bool_param = True
+                yield request
 
         class _ResponseIterator:
             def __init__(self, grpc_call, verbose):
