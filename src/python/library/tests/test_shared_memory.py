@@ -163,6 +163,20 @@ class SharedMemoryTest(unittest.TestCase):
         shm.destroy_shared_memory_region(self.shm_handles.pop(0))
         self.assertEqual(len(shm.mapped_shared_memory_regions()), 0)
 
+    def test_write_empty_bytes_between_tensors(self):
+        empty = utils.serialize_byte_tensor(numpy.empty((0, 2), dtype=object))
+        self.assertEqual(utils.serialized_byte_size(empty), 0)
+        values = numpy.array([11, 22], dtype=numpy.int32)
+        handle = shm.create_shared_memory_region(
+            "shm_name", "shm_key", values.nbytes, create_only=True
+        )
+        self.shm_handles.append(handle)
+
+        shm.set_shared_memory_region(handle, [values[:1], empty, values[1:]])
+
+        result = shm.get_contents_as_numpy(handle, values.dtype, values.shape)
+        numpy.testing.assert_array_equal(result, values)
+
     def test_numpy_bytes(self):
         int_tensor = numpy.arange(start=0, stop=16, dtype=numpy.int32)
         bytes_tensor = numpy.array(

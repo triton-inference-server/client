@@ -146,6 +146,8 @@ def set_shared_memory_region(shm_handle, input_values, offset=0):
             # numpy array of object type is "syntactic sugar" for the API, should
             # be handled by accessing its item and treat as Python object
             if input_value.dtype == np.object_:
+                if input_value.size == 0:
+                    continue
                 byte_size = len(input_value.item())
                 shm_handle._mpsm_handle.buf[
                     offset : offset + byte_size
