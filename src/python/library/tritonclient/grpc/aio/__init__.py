@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-# Copyright 2022-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# Copyright 2022-2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions
@@ -741,6 +741,7 @@ class InferenceServerClient(InferenceServerClientBase):
                     raise_error(
                         "model_name and/or inputs is missing from inputs_iterator's yielded dict"
                     )
+                inputs = inputs.copy()
                 if "model_version" not in inputs:
                     inputs["model_version"] = ""
                 if type(inputs["model_version"]) != str:
