@@ -78,8 +78,9 @@ class _InferStream:
             self._cancelled = True
 
         if self._handler is not None:
-            if not self._cancelled:
-                self._request_queue.put(None)
+            # Also after a cancel: gRPC's request consumer thread is blocked in
+            # the queue and only exits once it receives the sentinel.
+            self._request_queue.put(None)
             if self._handler.is_alive():
                 self._handler.join()
                 if self._verbose:
