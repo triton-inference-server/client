@@ -137,6 +137,8 @@ class InferenceServerClient(InferenceServerClientBase):
         self._stub = aiohttp.ClientSession(
             connector=self._conn,
             timeout=aiohttp.ClientTimeout(total=conn_timeout),
+            # aiohttp advertises compression even with auto_decompress disabled.
+            headers={"Accept-Encoding": "identity"},
             auto_decompress=False,
         )
         self._verbose = verbose

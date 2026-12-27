@@ -30,7 +30,9 @@ import gzip
 import unittest
 import zlib
 
-from tritonclient.http import InferenceServerClient
+from aiohttp import web
+from aiohttp.test_utils import RawTestServer
+from tritonclient.http import InferenceServerClient, aio
 from tritonclient.http._infer_result import InferResult
 from tritonclient.utils import InferenceServerException
 
@@ -85,6 +87,29 @@ class TestHttpResponseDecompression(unittest.TestCase):
                 content_encoding="gzip",
                 max_response_size=len(self._BODY),
             )
+
+
+class TestAsyncHttpResponseCompression(unittest.IsolatedAsyncioTestCase):
+    async def test_response_compression_is_opt_in(self):
+        encodings = []
+
+        async def infer(request):
+            encodings.append(request.headers.get("Accept-Encoding"))
+            response = web.json_response({"model_name": "m", "outputs": []})
+            response.enable_compression()
+            return response
+
+        async with RawTestServer(infer) as server:
+            async with aio.InferenceServerClient(
+                f"{server.host}:{server.port}"
+            ) as client:
+                for algorithm in (None, "gzip", "deflate"):
+                    result = await client.infer(
+                        "m", inputs=[], response_compression_algorithm=algorithm
+                    )
+                    self.assertEqual(result.get_response()["model_name"], "m")
+
+        self.assertEqual(encodings, ["identity", "gzip", "deflate"])
 
 
 if __name__ == "__main__":
