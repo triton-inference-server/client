@@ -102,9 +102,9 @@ public class InferResult {
       // Construct response object from json part.
       int jsonLen = Integer.parseInt(contentLenHeader.getValue());
       byte[] bodyBytes = new byte[jsonLen];
-      int readLen = stream.read(bodyBytes);
+      int readLen = IOUtils.read(stream, bodyBytes);
       Preconditions.checkState(
-          readLen == jsonLen, "Expect content length: %d, but got %d.", jsonLen,
+          readLen == jsonLen, "Expect content length: %s, but got %s.", jsonLen,
           readLen);
       String bodyJson = new String(bodyBytes, Charsets.UTF_8);
       this.response = Util.fromJson(bodyJson, InferenceResponse.class);
