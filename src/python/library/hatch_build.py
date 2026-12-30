@@ -26,9 +26,10 @@
 
 import os
 import re
-from itertools import chain
 
 from hatchling.metadata.plugin.interface import MetadataHookInterface
+from packaging.markers import Marker
+from packaging.requirements import Requirement
 
 # A pip requirements comment runs from an unquoted "#" at line start or
 # preceded by whitespace, through end of line.
@@ -47,6 +48,15 @@ def _req_file(root, filename, folder="requirements"):
     with open(os.path.join(root, folder, filename)) as f:
         lines = (_COMMENT.sub("", line).strip() for line in f)
         return [line for line in lines if line]
+
+
+def _cuda_requirement_for_all(requirement: str) -> str:
+    req = Requirement(requirement)
+    marker = 'sys_platform != "darwin"'
+    if req.marker is not None:
+        marker = f"({req.marker}) and {marker}"
+    req.marker = Marker(marker)
+    return str(req)
 
 
 class CustomMetadataHook(MetadataHookInterface):
@@ -69,5 +79,9 @@ class CustomMetadataHook(MetadataHookInterface):
             "cuda": _req_file(self.root, "requirements_cuda.txt"),
             "perf_analyzer": _req_file(self.root, "requirements_perf_analyzer.txt"),
         }
-        optional["all"] = list(chain.from_iterable(optional.values()))
+        optional["all"] = [
+            _cuda_requirement_for_all(req) if extra == "cuda" else req
+            for extra, requirements in optional.items()
+            for req in requirements
+        ]
         metadata["optional-dependencies"] = optional
