@@ -117,27 +117,32 @@ The GRPC and HTTP client libraries are available as a Python package
 that can be installed using a recent version of pip.
 
 ```
-$ pip install tritonclient[all]
+$ pip install "tritonclient[all]"
 ```
 
-Using *all* installs both the HTTP/REST and GRPC client
-libraries. There are two optional packages available, *grpc* and
-*http* that can be used to install support specifically for the
-protocol. For example, to install only the HTTP/REST client library
-use,
+Using *all* installs both the HTTP/REST and GRPC client libraries and
+requests the `perf-analyzer` dependency. It also requests the *cuda*
+dependencies except on macOS. To request all dependencies except CUDA
+on any platform, use:
 
 ```
-$ pip install tritonclient[http]
+$ pip install "tritonclient[grpc,http,perf-analyzer]"
 ```
 
-There is another optional package namely *cuda*, that must be installed
-in order to use cuda_shared_memory utilities. *all* specification will
-install the *cuda* package by default but in other cases *cuda* needs to
-be explicitly specified for installing client with cuda_shared_memory
-support.
+For just the two client protocols, use `pip install "tritonclient[grpc,http]"`.
+Use *http* or *grpc* for a single protocol. For example, to install only
+the HTTP/REST client library, use:
 
 ```
-$ pip install tritonclient[http, cuda]
+$ pip install "tritonclient[http]"
+```
+
+On systems with CUDA support, add the *cuda* extra to use the
+`cuda_shared_memory` utilities.
+For example, to install the HTTP/REST client with CUDA support:
+
+```
+$ pip install "tritonclient[http,cuda]"
 ```
 
 The components of the install packages are:
