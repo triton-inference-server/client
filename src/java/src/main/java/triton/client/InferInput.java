@@ -184,9 +184,7 @@ public class InferInput {
     } else if (this.dataType.singed) {
       setJSONDataImpl(Bytes.asList(data));
     } else {
-      setJSONDataImpl(
-          Bytes.asList(data),
-          bits -> UnsignedInteger.fromIntBits(bits).longValue());
+      setJSONDataImpl(Bytes.asList(data), Byte::toUnsignedLong);
     }
   }
 
@@ -211,9 +209,7 @@ public class InferInput {
     } else if (this.dataType.singed) {
       setJSONDataImpl(Shorts.asList(data));
     } else {
-      setJSONDataImpl(
-          Shorts.asList(data),
-          bits -> UnsignedInteger.fromIntBits(bits).longValue());
+      setJSONDataImpl(Shorts.asList(data), Short::toUnsignedLong);
     }
   }
 
