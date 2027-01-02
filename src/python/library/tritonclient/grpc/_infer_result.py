@@ -26,9 +26,25 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import numpy as np
 import rapidjson as json
 from google.protobuf.json_format import MessageToJson
-from tritonclient.utils import *
+from tritonclient.utils import deserialize_bytes_tensor, triton_to_np_dtype
+
+# InferTensorContents uses 32-bit fields for the narrower integer types.
+_NUMERIC_CONTENT_FIELDS = {
+    "BOOL": "bool_contents",
+    "INT8": "int_contents",
+    "INT16": "int_contents",
+    "INT32": "int_contents",
+    "INT64": "int64_contents",
+    "UINT8": "uint_contents",
+    "UINT16": "uint_contents",
+    "UINT32": "uint_contents",
+    "UINT64": "uint64_contents",
+    "FP32": "fp32_contents",
+    "FP64": "fp64_contents",
+}
 
 
 class InferResult:
@@ -84,6 +100,11 @@ class InferResult:
                         )
                 elif len(output.contents.bytes_contents) != 0:
                     np_array = np.array(output.contents.bytes_contents, copy=False)
+                elif datatype in _NUMERIC_CONTENT_FIELDS:
+                    np_array = np.asarray(
+                        getattr(output.contents, _NUMERIC_CONTENT_FIELDS[datatype]),
+                        dtype=triton_to_np_dtype(datatype),
+                    )
                 else:
                     np_array = np.empty(0, dtype=triton_to_np_dtype(datatype))
                 np_array = np_array.reshape(shape)
